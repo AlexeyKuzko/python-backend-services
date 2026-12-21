@@ -4,42 +4,9 @@ import asyncio
 from uuid import UUID, uuid4
 
 import pytest
-import pytest_asyncio
 from sqlalchemy import func, select
 
-from auth_service.models import Role, User, UserRole
-
-
-@pytest_asyncio.fixture
-async def actors(client, app):
-    """Создать администратора и обычного пользователя с сессиями."""
-    result = {}
-    for name in ("admin", "member"):
-        payload = {"email": f"{name}@example.com",
-                   "password": "valid password 🐍"}
-        registered = await client.post("/api/v1/auth/register", json=payload)
-        assert registered.status_code == 201
-        user = registered.json()
-        if name == "admin":
-            async with app.state.session_factory() as session:
-                stored = await session.get(User, UUID(user["id"]))
-                stored.is_superuser = True
-                await session.commit()
-        logged_in = await client.post("/api/v1/auth/login", json=payload)
-        assert logged_in.status_code == 200
-        result[name] = {**user, **logged_in.json()}
-    return result
-
-
-@pytest_asyncio.fixture
-async def role(client, actors):
-    """Создать роль доступа к недавним фильмам через настоящий API."""
-    response = await client.post("/api/v1/roles", json={
-        "name": "subscribers", "description": "Подписчики",
-        "permissions": ["films:recent:read"],
-    }, headers={"Authorization": "Bearer " + actors["admin"]["access_token"]})
-    assert response.status_code == 201
-    return response.json()
+from auth_service.models import Role, UserRole
 
 
 @pytest.mark.asyncio

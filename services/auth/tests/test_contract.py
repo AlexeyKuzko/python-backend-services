@@ -6,7 +6,6 @@ import pytest
 from redis.asyncio import Redis
 from redis.exceptions import ConnectionError
 
-from test_roles import actors
 
 
 ROLE_ID = str(uuid4())

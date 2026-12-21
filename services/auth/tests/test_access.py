@@ -5,7 +5,6 @@ import asyncio
 import pytest
 from redis.asyncio import Redis
 
-from test_roles import actors, role
 
 
 @pytest.mark.parametrize("permission,allowed", [
