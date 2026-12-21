@@ -1,0 +1,168 @@
+name: python-backend-services
+
+x-health: &probe
+  interval: 5s
+  timeout: 4s
+  retries: 30
+
+x-postgres: &postgres
+  image: postgres:16
+  healthcheck:
+    <<: *probe
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d $$POSTGRES_DB"]
+
+services:
+  auth-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: auth
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run make demo}
+    volumes:
+      - auth_data:/var/lib/postgresql/data
+
+  django-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: django
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run make demo}
+    volumes:
+      - django_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "redis-cli", "ping"]
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.2
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - elastic_data:/usr/share/elasticsearch/data
+    healthcheck:
+      <<: *probe
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=1s'
+          | grep -q '"timed_out":false'
+
+  auth:
+    build: ./services/auth
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD}@auth-db:5432/auth
+      REDIS_URL: redis://redis:6379/0
+      REQUEST_USER_LIMIT: "90"
+      JWT_SECRET: ${JWT_SECRET:?Run make demo}
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:?Run make demo}
+      DEMO_VIEWER_PASSWORD: ${DEMO_VIEWER_PASSWORD:?Run make demo}
+      YANDEX_CLIENT_ID: ${YANDEX_CLIENT_ID:-}
+      YANDEX_CLIENT_SECRET: ${YANDEX_CLIENT_SECRET:-}
+      YANDEX_REDIRECT_URI: ${YANDEX_REDIRECT_URI:-}
+    command:
+      - sh
+      - -ec
+      - >-
+        python seed.py &&
+        exec uvicorn auth_service.main:create_app --factory --host 0.0.0.0
+        --port 8000 --proxy-headers --forwarded-allow-ips '*' --no-access-log
+    depends_on:
+      auth-db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      <<: *probe
+      test:
+        - CMD
+        - python
+        - -c
+        - >
+          from urllib.request import Request, urlopen;
+          urlopen(Request('http://127.0.0.1:8000/openapi.json',headers={'X-Request-Id':'health'}), timeout=2)
+
+  django:
+    build: ./services/admin
+    environment:
+      PYTHONPATH: /integration:/app
+      DJANGO_SETTINGS_MODULE: integrations.django_settings
+      AUTH_API_URL: http://auth:8000/api/v1
+      AUTH_TRUST_PROXY_HEADERS: "1"
+      SECRET_KEY: ${DJANGO_SECRET_KEY:?Run make demo}
+      ALLOWED_HOSTS: localhost,127.0.0.1,django
+      POSTGRES_DB: django
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      SQL_HOST: django-db
+      SQL_OPTIONS: -c search_path=public,content
+    volumes:
+      - ./integrations:/integration/integrations:ro
+    command: ["sh", "-ec", "python seed.py && exec python -m django runserver 0.0.0.0:8000 --noreload --insecure"]
+    depends_on:
+      django-db: {condition: service_healthy}
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/admin/login/', timeout=2)"]
+
+  etl:
+    build: ./services/etl
+    environment:
+      POSTGRES_HOST: django-db
+      POSTGRES_DB: django
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      POLL_INTERVAL: "3"
+    volumes:
+      - etl_state:/var/lib/etl
+    depends_on:
+      django: {condition: service_healthy}
+      elasticsearch: {condition: service_healthy}
+    healthcheck:
+      <<: *probe
+      test:
+        - CMD
+        - python
+        - -c
+        - >
+          import json, urllib.request;
+          result=json.load(urllib.request.urlopen('http://elasticsearch:9200/movies/_count',timeout=2));
+          exit(result['count'] < 2)
+
+  content:
+    build: ./services/content
+    environment:
+      PYTHONPATH: /integration:/opt/app/src
+      AUTH_API_URL: http://auth:8000/api/v1
+      FILM_CATALOG_URL: http://django:8000/_internal/film-dates
+      REDIS_HOST: redis
+      REDIS_DB: "1"
+      ELASTIC_HOST: elasticsearch
+    volumes:
+      - ./integrations:/integration/integrations:ro
+    command: ["uvicorn", "integrations.content:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    depends_on:
+      etl: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/openapi.json', timeout=2)"]
+
+  gateway:
+    image: nginx:1.28-alpine
+    volumes:
+      - ./integrations/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      auth: {condition: service_healthy}
+      content: {condition: service_healthy}
+      django: {condition: service_healthy}
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8000/api/openapi.json"]
+
+volumes:
+  auth_data:
+  django_data:
+  elastic_data:
+  etl_state:

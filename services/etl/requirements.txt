@@ -1,0 +1,4 @@
+elasticsearch==8.13.2
+psycopg2-binary==2.9.9
+pydantic==2.6.4
+pydantic-settings==2.2.1
