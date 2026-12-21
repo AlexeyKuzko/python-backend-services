@@ -35,6 +35,8 @@ class FilmCatalogue:
             raise ValueError("Invalid FILM_CATALOG_URL")
         self.url = url
         self.http = httpx.AsyncClient(
+            # На runserver короткие ответы с keep-alive задерживаются (см. docs/performance.md).
+            headers={"Connection": "close"},
             timeout=2,
             follow_redirects=False,
             trust_env=False,
