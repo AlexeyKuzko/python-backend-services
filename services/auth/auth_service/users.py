@@ -6,8 +6,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import (
-    BaseModel, ConfigDict, EmailStr, Field, IPvAnyAddress,
-    field_validator, model_validator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    IPvAnyAddress,
+    field_validator,
+    model_validator,
 )
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -63,12 +68,14 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post(
-    "/register", status_code=201, response_model=UserResponse,
-    responses={code: {"model": ErrorResponse}
-               for code in (409, 422, 429, 500, 503)},
+    "/register",
+    status_code=201,
+    response_model=UserResponse,
+    responses={code: {"model": ErrorResponse} for code in (409, 422, 429, 500, 503)},
 )
 async def register(
-    data: Registration, request: Request,
+    data: Registration,
+    request: Request,
     session: AsyncSession = Depends(get_session),
 ) -> User:
     """Зарегистрировать пользователя без выдачи токенов."""
@@ -81,16 +88,13 @@ class ProfileUpdate(Registration):
 
     email: EmailStr | None = Field(default=None, max_length=254)
     password: str | None = Field(default=None, min_length=15, max_length=128)
-    current_password: str | None = Field(default=None, min_length=1,
-                                         max_length=128)
+    current_password: str | None = Field(default=None, min_length=1, max_length=128)
 
     @model_validator(mode="after")
     def require_changes(self):
         """Разрешить пропуск поля, но не пустой PATCH или явный null."""
         changes = self.model_fields_set - {"current_password"}
-        if not changes or any(
-            getattr(self, name) is None for name in changes
-        ):
+        if not changes or any(getattr(self, name) is None for name in changes):
             raise ValueError("Укажите email и/или password без null")
         return self
 
@@ -120,8 +124,10 @@ class HistoryPage(BaseModel):
 
 
 async def update_profile(
-    session: AsyncSession, request: Request,
-    current: CurrentSession, data: ProfileUpdate,
+    session: AsyncSession,
+    request: Request,
+    current: CurrentSession,
+    data: ProfileUpdate,
 ) -> User:
     """Атомарно изменить профиль и отозвать версии при смене пароля."""
     original_hash = await session.scalar(
@@ -132,30 +138,39 @@ async def update_profile(
         if data.current_password is None:
             raise ApiError(422, "validation_error", "Укажите текущий пароль")
         if not await run_in_threadpool(
-            verify_password, original_hash, data.current_password,
+            verify_password,
+            original_hash,
+            data.current_password,
         ):
-            raise ApiError(401, "invalid_credentials",
-                           "Неверный текущий пароль")
+            raise ApiError(401, "invalid_credentials", "Неверный текущий пароль")
     else:
         if data.password is None:
-            raise ApiError(409, "password_required",
-                           "Сначала установите локальный пароль")
+            raise ApiError(
+                409, "password_required", "Сначала установите локальный пароль"
+            )
         authenticated_at = await request.app.state.redis.hget(
-            f"session:{current.sid}", "oauth_authenticated_at",
+            f"session:{current.sid}",
+            "oauth_authenticated_at",
         )
-        if (authenticated_at is None
-                or not 0 <= int(time.time()) - int(authenticated_at) <= 300):
-            raise ApiError(401, "oauth_reauthentication_required",
-                           "Повторите вход через Yandex")
+        if (
+            authenticated_at is None
+            or not 0 <= int(time.time()) - int(authenticated_at) <= 300
+        ):
+            raise ApiError(
+                401, "oauth_reauthentication_required", "Повторите вход через Yandex"
+            )
     password_hash = None
     if data.password is not None:
         password_hash = await run_in_threadpool(hash_password, data.password)
     user = await session.scalar(
-        select(User).where(User.id == current.user_id).with_for_update()
+        select(User)
+        .where(User.id == current.user_id)
+        .with_for_update()
         .execution_options(populate_existing=True)
     )
     if (
-        user is None or user.auth_version != current.auth_version
+        user is None
+        or user.auth_version != current.auth_version
         or user.password_hash != original_hash
     ):
         raise ApiError(401, "session_inactive", "Сессия завершена")
@@ -170,8 +185,7 @@ async def update_profile(
         await session.rollback()
         if (
             getattr(exc.orig, "sqlstate", None) == "23505"
-            and getattr(exc.orig.__cause__, "constraint_name", None)
-            == "uq_users_email"
+            and getattr(exc.orig.__cause__, "constraint_name", None) == "uq_users_email"
         ):
             raise ApiError(
                 409, "email_already_exists", "Email уже зарегистрирован"
@@ -193,9 +207,9 @@ class CurrentUserResponse(UserResponse):
 
 
 @profile_router.get(
-    "/me", response_model=CurrentUserResponse,
-    responses={code: {"model": ErrorResponse}
-               for code in (401, 422, 500, 503)},
+    "/me",
+    response_model=CurrentUserResponse,
+    responses={code: {"model": ErrorResponse} for code in (401, 422, 500, 503)},
 )
 async def current_user(
     request: Request,
@@ -210,21 +224,25 @@ async def current_user(
     is_superuser = user.is_superuser
     await session.rollback()
     authorization = await get_authorization(
-        session, request.app.state.redis, current.user_id,
+        session,
+        request.app.state.redis,
+        current.user_id,
     )
     return CurrentUserResponse(
-        **profile.model_dump(), is_superuser=is_superuser,
+        **profile.model_dump(),
+        is_superuser=is_superuser,
         permissions=sorted(authorization.permissions),
     )
 
 
 @profile_router.patch(
-    "/me", response_model=UserResponse,
-    responses={code: {"model": ErrorResponse}
-               for code in (401, 409, 422, 500, 503)},
+    "/me",
+    response_model=UserResponse,
+    responses={code: {"model": ErrorResponse} for code in (401, 409, 422, 500, 503)},
 )
 async def change_profile(
-    data: ProfileUpdate, request: Request,
+    data: ProfileUpdate,
+    request: Request,
     current: CurrentSession = Depends(get_current_session),
     session: AsyncSession = Depends(get_session),
 ) -> User:
@@ -233,9 +251,9 @@ async def change_profile(
 
 
 @profile_router.get(
-    "/me/login-history", response_model=HistoryPage,
-    responses={code: {"model": ErrorResponse}
-               for code in (401, 422, 500, 503)},
+    "/me/login-history",
+    response_model=HistoryPage,
+    responses={code: {"model": ErrorResponse} for code in (401, 422, 500, 503)},
 )
 async def login_history(
     pagination: PaginationParams = Depends(),
@@ -244,11 +262,14 @@ async def login_history(
 ) -> HistoryPage:
     """Прочитать только свою историю в порядке времени и UUID по убыванию."""
     rows = await session.scalars(
-        select(LoginHistory).where(LoginHistory.user_id == current.user_id)
+        select(LoginHistory)
+        .where(LoginHistory.user_id == current.user_id)
         .order_by(LoginHistory.occurred_at.desc(), LoginHistory.id.desc())
-        .limit(pagination.limit).offset(pagination.offset)
+        .limit(pagination.limit)
+        .offset(pagination.offset)
     )
     return HistoryPage(
         items=[HistoryResponse.model_validate(row) for row in rows],
-        limit=pagination.limit, offset=pagination.offset,
+        limit=pagination.limit,
+        offset=pagination.offset,
     )

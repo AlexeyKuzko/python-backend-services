@@ -14,7 +14,8 @@ MIDDLEWARE = list(base.MIDDLEWARE)
 MIDDLEWARE.insert(
     MIDDLEWARE.index(
         "django.contrib.auth.middleware.AuthenticationMiddleware",
-    ) + 1,
+    )
+    + 1,
     "integrations.django.AuthSessionMiddleware",
 )
 ROOT_URLCONF = "integrations.django_urls"

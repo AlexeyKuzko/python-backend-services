@@ -13,7 +13,8 @@ from auth_service.authentication import access_router
 from auth_service.errors import ErrorResponse, install_handlers
 from auth_service.login import router as login_router
 from auth_service.oauth import (
-    profile_router as social_router, router as oauth_router,
+    profile_router as social_router,
+    router as oauth_router,
 )
 from auth_service.rate_limit import RequestRateLimitMiddleware
 from auth_service.roles import assignment_router, router as roles_router
@@ -31,11 +32,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     tracing = configure_tracing(settings)
     engine = create_engine(settings)
     redis = Redis.from_url(
-        str(settings.redis_url), decode_responses=True,
-        socket_connect_timeout=5, socket_timeout=5,
+        str(settings.redis_url),
+        decode_responses=True,
+        socket_connect_timeout=5,
+        socket_timeout=5,
     )
     yandex_http = httpx.AsyncClient(
-        timeout=3, follow_redirects=False, trust_env=False,
+        timeout=3,
+        follow_redirects=False,
+        trust_env=False,
     )
 
     @asynccontextmanager
@@ -59,22 +64,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         await run_in_threadpool(tracing.shutdown)
 
     app = FastAPI(
-        title="Auth", version="0.8.0", lifespan=lifespan,
-        responses={429: {"model": ErrorResponse,
-                         "description": "Превышен лимит запросов"}},
-        telemetry={"tracing": False, "metrics": False, "logs": False,
-                   "auto_configure": False},
+        title="Auth",
+        version="0.8.0",
+        lifespan=lifespan,
+        responses={
+            429: {"model": ErrorResponse, "description": "Превышен лимит запросов"}
+        },
+        telemetry={
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "auto_configure": False,
+        },
     )
     app.state.settings = settings
     app.state.redis = redis
     app.state.yandex_http = yandex_http
-    app.state.session_factory = async_sessionmaker(
-        engine, expire_on_commit=False
-    )
+    app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
     install_handlers(app)
     app.add_middleware(RequestRateLimitMiddleware)
     app.add_middleware(
-        RequestTracingMiddleware, tracer=tracing.get_tracer("auth.http"),
+        RequestTracingMiddleware,
+        tracer=tracing.get_tracer("auth.http"),
         get_schema=app.openapi,
     )
     app.include_router(router, prefix="/api/v1")

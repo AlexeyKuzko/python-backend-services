@@ -3,7 +3,12 @@
 from urllib.parse import urlsplit
 
 from pydantic import (
-    Field, PostgresDsn, RedisDsn, SecretStr, field_validator, model_validator,
+    Field,
+    PostgresDsn,
+    RedisDsn,
+    SecretStr,
+    field_validator,
+    model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -40,20 +45,27 @@ class Settings(DatabaseSettings):
     request_ip_limit: int = Field(default=100, ge=1)
     request_window_seconds: int = Field(default=60, ge=1)
     yandex_client_id: str | None = Field(
-        default=None, min_length=1, max_length=128, repr=False,
+        default=None,
+        min_length=1,
+        max_length=128,
+        repr=False,
     )
     yandex_client_secret: SecretStr | None = Field(
-        default=None, repr=False, min_length=1,
+        default=None,
+        repr=False,
+        min_length=1,
     )
     yandex_redirect_uri: str | None = Field(default=None, repr=False)
     otel_exporter_otlp_traces_endpoint: str | None = Field(
-        default=None, repr=False,
+        default=None,
+        repr=False,
     )
     otel_service_name: str = Field(default="auth", min_length=1, max_length=64)
     otel_traces_sample_ratio: float = Field(default=1.0, ge=0, le=1)
 
-    @field_validator("yandex_client_id", "yandex_client_secret",
-                     "yandex_redirect_uri", mode="before")
+    @field_validator(
+        "yandex_client_id", "yandex_client_secret", "yandex_redirect_uri", mode="before"
+    )
     @classmethod
     def empty_oauth_setting(cls, value):
         """Пустое необязательное окружение оставляет OAuth выключенным."""
@@ -67,17 +79,28 @@ class Settings(DatabaseSettings):
             return None
         try:
             parsed = urlsplit(value)
-            valid = (parsed.hostname and not parsed.username
-                     and not parsed.password and not parsed.query
-                     and not parsed.fragment
-                     and not any(char.isspace() for char in value)
-                     and parsed.path == "/api/v1/auth/yandex/callback"
-                     and (parsed.port is None or parsed.port > 0)
-                     and (parsed.scheme == "https" or (
-                         parsed.scheme == "http" and parsed.hostname in {
-                             "localhost", "127.0.0.1", "::1",
-                         }
-                     )))
+            valid = (
+                parsed.hostname
+                and not parsed.username
+                and not parsed.password
+                and not parsed.query
+                and not parsed.fragment
+                and not any(char.isspace() for char in value)
+                and parsed.path == "/api/v1/auth/yandex/callback"
+                and (parsed.port is None or parsed.port > 0)
+                and (
+                    parsed.scheme == "https"
+                    or (
+                        parsed.scheme == "http"
+                        and parsed.hostname
+                        in {
+                            "localhost",
+                            "127.0.0.1",
+                            "::1",
+                        }
+                    )
+                )
+            )
         except ValueError:
             valid = False
         if not valid:
@@ -87,10 +110,14 @@ class Settings(DatabaseSettings):
     @model_validator(mode="after")
     def require_complete_oauth_settings(self):
         """Настраивать Yandex только полным набором параметров."""
-        configured = [value is not None for value in (
-            self.yandex_client_id, self.yandex_client_secret,
-            self.yandex_redirect_uri,
-        )]
+        configured = [
+            value is not None
+            for value in (
+                self.yandex_client_id,
+                self.yandex_client_secret,
+                self.yandex_redirect_uri,
+            )
+        ]
         if any(configured) and not all(configured):
             raise ValueError("Задайте все три параметра Yandex OAuth")
         return self
@@ -104,10 +131,15 @@ class Settings(DatabaseSettings):
         try:
             parsed = urlsplit(value)
             port = parsed.port
-            valid = (parsed.scheme in {"http", "https"} and parsed.hostname
-                     and not parsed.username and not parsed.password
-                     and not parsed.query and not parsed.fragment
-                     and (port is None or port > 0))
+            valid = (
+                parsed.scheme in {"http", "https"}
+                and parsed.hostname
+                and not parsed.username
+                and not parsed.password
+                and not parsed.query
+                and not parsed.fragment
+                and (port is None or port > 0)
+            )
         except ValueError:
             valid = False
         if not valid:

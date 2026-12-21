@@ -35,10 +35,13 @@ class AuthBackend(ModelBackend):
         address = getattr(request, "auth_client_ip", None)
         try:
             token, expires = client().login(
-                username, password, correlation, parent, client_ip=address,
+                username,
+                password,
+                correlation,
+                parent,
+                client_ip=address,
             )
-            identity = client().user(token, correlation, parent,
-                                     client_ip=address)
+            identity = client().user(token, correlation, parent, client_ip=address)
         except AuthError as exc:
             if exc.status in {401, 403, 422}:
                 return None
@@ -91,7 +94,9 @@ class AuthSessionMiddleware(MiddlewareMixin):
             return None
         try:
             identity = client().user(
-                token, request.auth_request_id, request.auth_traceparent,
+                token,
+                request.auth_request_id,
+                request.auth_traceparent,
                 client_ip=request.auth_client_ip,
             )
         except AuthError as exc:
@@ -99,9 +104,11 @@ class AuthSessionMiddleware(MiddlewareMixin):
                 logout(request)
                 return None
             return self.process_exception(request, exc)
-        if (not identity.is_superuser
-                or str(identity.id) != request.session.get("auth_user_id")
-                or request.user.username != "auth:" + str(identity.id)):
+        if (
+            not identity.is_superuser
+            or str(identity.id) != request.session.get("auth_user_id")
+            or request.user.username != "auth:" + str(identity.id)
+        ):
             logout(request)
             return HttpResponse("Permission denied", status=403)
         request.integration_auth_token = token
@@ -111,9 +118,11 @@ class AuthSessionMiddleware(MiddlewareMixin):
         """Обработать отказ Auth при входе без необработанного 500."""
         if isinstance(exception, AuthError):
             response = HttpResponse(
-                ("Authentication service unavailable"
-                 if exception.status == 503
-                 else "Authentication request failed"),
+                (
+                    "Authentication service unavailable"
+                    if exception.status == 503
+                    else "Authentication request failed"
+                ),
                 status=exception.status,
             )
             if exception.retry_after is not None:
@@ -127,7 +136,9 @@ class AuthSessionMiddleware(MiddlewareMixin):
         if token and not request.user.is_authenticated:
             try:
                 client().revoke(
-                    token, request.auth_request_id, request.auth_traceparent,
+                    token,
+                    request.auth_request_id,
+                    request.auth_traceparent,
                     client_ip=request.auth_client_ip,
                 )
             except AuthError:

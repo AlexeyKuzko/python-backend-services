@@ -35,7 +35,9 @@ async def storage_unavailable(request: Request, exc: StorageUnavailable):
 @app.on_event("startup")
 async def startup():
     redis.redis = Redis(
-        host=settings.redis_host, port=settings.redis_port, db=settings.redis_db,
+        host=settings.redis_host,
+        port=settings.redis_port,
+        db=settings.redis_db,
     )
     elastic.es = AsyncElasticsearch(
         hosts=[f"http://{settings.elastic_host}:{settings.elastic_port}"],

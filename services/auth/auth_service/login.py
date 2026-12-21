@@ -26,27 +26,26 @@ class Login(Registration):
 
 
 async def login_user(
-    session: AsyncSession, request: Request, data: Login,
+    session: AsyncSession,
+    request: Request,
+    data: Login,
 ) -> TokenPair:
     """Выдать токены после создания сессии и сохранения истории входа."""
     await limit_attempts(request, str(data.email), "login")
     async with session.begin():
-        user = await session.scalar(
-            select(User).where(User.email == data.email)
-        )
+        user = await session.scalar(select(User).where(User.email == data.email))
     password_hash = (
-        user.password_hash if user and user.password_hash is not None
+        user.password_hash
+        if user and user.password_hash is not None
         else request.app.state.dummy_password_hash
     )
-    valid = await run_in_threadpool(
-        verify_password, password_hash, data.password
-    )
+    valid = await run_in_threadpool(verify_password, password_hash, data.password)
     if user is None or user.password_hash is None or not valid:
-        raise ApiError(
-            401, "invalid_credentials", "Неверный email или пароль"
-        )
+        raise ApiError(401, "invalid_credentials", "Неверный email или пароль")
     user_id, original_hash, version = (
-        user.id, user.password_hash, user.auth_version,
+        user.id,
+        user.password_hash,
+        user.auth_version,
     )
     redis = request.app.state.redis
     await get_authorization(session, redis, user.id)
@@ -60,21 +59,29 @@ async def login_user(
     try:
         async with session.begin():
             current = await session.scalar(
-                select(User).where(User.id == user_id).with_for_update()
+                select(User)
+                .where(User.id == user_id)
+                .with_for_update()
                 .execution_options(populate_existing=True)
             )
             if (
-                current is None or current.password_hash != original_hash
+                current is None
+                or current.password_hash != original_hash
                 or current.auth_version != version
                 or current.email != data.email
             ):
                 raise ApiError(
-                    401, "invalid_credentials", "Неверный email или пароль",
+                    401,
+                    "invalid_credentials",
+                    "Неверный email или пароль",
                 )
-            session.add(LoginHistory(
-                user_id=user_id, ip_address=address,
-                user_agent=request.headers.get("user-agent"),
-            ))
+            session.add(
+                LoginHistory(
+                    user_id=user_id,
+                    ip_address=address,
+                    user_agent=request.headers.get("user-agent"),
+                )
+            )
     except BaseException:
         try:
             await session.rollback()
@@ -93,12 +100,14 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post(
-    "/login", response_model=TokenPair,
-    responses={code: {"model": ErrorResponse}
-               for code in (401, 422, 429, 500, 503)},
+    "/login",
+    response_model=TokenPair,
+    responses={code: {"model": ErrorResponse} for code in (401, 422, 429, 500, 503)},
 )
 async def login(
-    data: Login, request: Request, response: Response,
+    data: Login,
+    request: Request,
+    response: Response,
     session: AsyncSession = Depends(get_session),
 ) -> TokenPair:
     """Войти в аккаунт с созданием отдельной сессии."""

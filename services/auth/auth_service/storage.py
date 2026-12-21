@@ -18,8 +18,10 @@ from auth_service.settings import DatabaseSettings
 def create_engine(settings: DatabaseSettings):
     """Создать пул без журналирования параметров SQL."""
     return create_async_engine(
-        str(settings.database_url), pool_pre_ping=True,
-        hide_parameters=True, connect_args={"timeout": 5},
+        str(settings.database_url),
+        pool_pre_ping=True,
+        hide_parameters=True,
+        connect_args={"timeout": 5},
     )
 
 
@@ -29,8 +31,7 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
         async with request.app.state.session_factory() as session:
             yield session
     except (OSError, TimeoutError) as exc:
-        raise ApiError(503, "dependency_unavailable",
-                       "PostgreSQL недоступен") from exc
+        raise ApiError(503, "dependency_unavailable", "PostgreSQL недоступен") from exc
     except DBAPIError as exc:
         sqlstate = getattr(exc.orig, "sqlstate", "") or ""
         if exc.connection_invalidated or sqlstate.startswith("08"):
@@ -41,12 +42,14 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 
 async def create_user(
-    session: AsyncSession, email: str, password_hash: str,
-    *, is_superuser: bool = False,
+    session: AsyncSession,
+    email: str,
+    password_hash: str,
+    *,
+    is_superuser: bool = False,
 ) -> User:
     """Сохранить пользователя; уникальность проверяется самой БД."""
-    user = User(email=email, password_hash=password_hash,
-                is_superuser=is_superuser)
+    user = User(email=email, password_hash=password_hash, is_superuser=is_superuser)
     session.add(user)
     try:
         await session.commit()

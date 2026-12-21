@@ -43,13 +43,9 @@ async def get_current_session(
     """Проверить токен и сопоставить его с сессией и кэшем версии."""
     if credentials is None:
         if request.headers.get("authorization") is None:
-            raise ApiError(
-                401, "authentication_required", "Требуется Bearer-токен"
-            )
+            raise ApiError(401, "authentication_required", "Требуется Bearer-токен")
         raise ApiError(401, "token_invalid", "Неверный Bearer-токен")
-    claims = decode_access_token(
-        credentials.credentials, request.app.state.settings
-    )
+    claims = decode_access_token(credentials.credentials, request.app.state.settings)
     redis = request.app.state.redis
     data = await redis.hgetall(f"session:{claims.sid}")
     if not data:
@@ -61,15 +57,15 @@ async def get_current_session(
         authorization = await get_authorization(session, redis, claims.sub)
     except ApiError as exc:
         if exc.code == "user_not_found":
-            raise ApiError(
-                401, "session_inactive", "Сессия завершена"
-            ) from exc
+            raise ApiError(401, "session_inactive", "Сессия завершена") from exc
         raise
     if authorization.auth_version != stored.auth_version:
         raise ApiError(401, "session_inactive", "Сессия завершена")
     return CurrentSession(
-        user_id=claims.sub, sid=claims.sid,
-        auth_version=stored.auth_version, expires_at=stored.expires_at,
+        user_id=claims.sub,
+        sid=claims.sid,
+        auth_version=stored.auth_version,
+        expires_at=stored.expires_at,
     )
 
 
@@ -108,13 +104,14 @@ access_router = APIRouter(prefix="/access", tags=["access"])
 
 
 @access_router.get(
-    "/check", response_model=AccessResponse,
-    responses={code: {"model": ErrorResponse}
-               for code in (401, 422, 500, 503)},
+    "/check",
+    response_model=AccessResponse,
+    responses={code: {"model": ErrorResponse} for code in (401, 422, 500, 503)},
     openapi_extra={"security": [{}]},
 )
 async def check_access(
-    permission: Permission, request: Request,
+    permission: Permission,
+    request: Request,
     current: CurrentSession | None = Depends(get_optional_session),
     session: AsyncSession = Depends(get_session),
 ) -> AccessResponse:
@@ -126,6 +123,6 @@ async def check_access(
     authorization = await get_authorization(
         session, request.app.state.redis, current.user_id
     )
-    return AccessResponse(allowed=(
-        authorization.is_superuser or permission in authorization.permissions
-    ))
+    return AccessResponse(
+        allowed=(authorization.is_superuser or permission in authorization.permissions)
+    )

@@ -6,39 +6,51 @@ import pytest
 from redis.asyncio import Redis
 
 
-
-@pytest.mark.parametrize("permission,allowed", [
-    ("films:public:read", True), ("films:recent:read", False),
-])
+@pytest.mark.parametrize(
+    "permission,allowed",
+    [
+        ("films:public:read", True),
+        ("films:recent:read", False),
+    ],
+)
 @pytest.mark.asyncio
 async def test_anonymous_access(client, permission, allowed):
     """Анонимному доступны публичные фильмы, но не недавние."""
-    response = await client.get("/api/v1/access/check",
-                                params={"permission": permission})
+    response = await client.get(
+        "/api/v1/access/check", params={"permission": permission}
+    )
     assert response.status_code == 200
     assert response.json() == {"allowed": allowed}
 
 
-@pytest.mark.parametrize("actor,permission,allowed", [
-    ("member", "films:public:read", True),
-    ("member", "films:recent:read", False),
-    ("admin", "films:recent:read", True),
-    ("admin", "films:public:read", True),
-])
+@pytest.mark.parametrize(
+    "actor,permission,allowed",
+    [
+        ("member", "films:public:read", True),
+        ("member", "films:recent:read", False),
+        ("admin", "films:recent:read", True),
+        ("admin", "films:public:read", True),
+    ],
+)
 @pytest.mark.asyncio
-async def test_authenticated_access(
-        client, actors, actor, permission, allowed):
+async def test_authenticated_access(client, actors, actor, permission, allowed):
     """Суперпользователь имеет все права без ролей; обычный — публичные."""
-    response = await client.get("/api/v1/access/check", params={
-        "permission": permission,
-    }, headers={"Authorization": "Bearer " + actors[actor]["access_token"]})
+    response = await client.get(
+        "/api/v1/access/check",
+        params={
+            "permission": permission,
+        },
+        headers={"Authorization": "Bearer " + actors[actor]["access_token"]},
+    )
     assert response.status_code == 200
     assert response.json() == {"allowed": allowed}
 
 
 @pytest.mark.asyncio
 async def test_role_changes_update_access_without_new_login(
-    client, actors, role,
+    client,
+    actors,
+    role,
 ):
     """Назначение, изменение и удаление роли меняют права активной сессии."""
     admin = {"Authorization": "Bearer " + actors["admin"]["access_token"]}
@@ -47,8 +59,11 @@ async def test_role_changes_update_access_without_new_login(
 
     async def check(expected):
         """Проверить внешний ответ сервиса с тем же access-токеном."""
-        response = await client.get("/api/v1/access/check", headers=member,
-                                    params={"permission": "films:recent:read"})
+        response = await client.get(
+            "/api/v1/access/check",
+            headers=member,
+            params={"permission": "films:recent:read"},
+        )
         assert response.status_code == 200
         assert response.json() == {"allowed": expected}
 
@@ -56,12 +71,16 @@ async def test_role_changes_update_access_without_new_login(
     response = await client.put(path, headers=admin)
     assert response.status_code == 204
     await check(True)
-    response = await client.patch(f"/api/v1/roles/{role['id']}", headers=admin,
-                                  json={"permissions": []})
+    response = await client.patch(
+        f"/api/v1/roles/{role['id']}", headers=admin, json={"permissions": []}
+    )
     assert response.status_code == 200
     await check(False)
-    response = await client.patch(f"/api/v1/roles/{role['id']}", headers=admin,
-                                  json={"permissions": ["films:recent:read"]})
+    response = await client.patch(
+        f"/api/v1/roles/{role['id']}",
+        headers=admin,
+        json={"permissions": ["films:recent:read"]},
+    )
     assert response.status_code == 200
     await check(True)
     response = await client.delete(path, headers=admin)
@@ -69,15 +88,12 @@ async def test_role_changes_update_access_without_new_login(
     await check(False)
     response = await client.put(path, headers=admin)
     assert response.status_code == 204
-    response = await client.delete(
-        f"/api/v1/roles/{role['id']}", headers=admin
-    )
+    response = await client.delete(f"/api/v1/roles/{role['id']}", headers=admin)
     assert response.status_code == 204
     await check(False)
 
 
-@pytest.mark.parametrize("params", [{}, {"permission": "unknown"},
-                                    {"permission": ""}])
+@pytest.mark.parametrize("params", [{}, {"permission": "unknown"}, {"permission": ""}])
 @pytest.mark.asyncio
 async def test_unknown_permission(client, params):
     """Отсутствующее или неизвестное право даёт 422, а не false."""
@@ -90,9 +106,11 @@ async def test_unknown_permission(client, params):
 @pytest.mark.asyncio
 async def test_supplied_invalid_token_is_not_anonymous(client, header):
     """Неверный переданный токен даёт 401 даже для публичного права."""
-    response = await client.get("/api/v1/access/check",
-                                params={"permission": "films:public:read"},
-                                headers={"Authorization": header})
+    response = await client.get(
+        "/api/v1/access/check",
+        params={"permission": "films:public:read"},
+        headers={"Authorization": header},
+    )
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "token_invalid"
 
@@ -102,10 +120,11 @@ async def test_access_cache_read_does_not_extend_ttl(client, app, actors):
     """Проверка прав использует кэш без продления его срока."""
     key = f"authz:{actors['member']['id']}"
     before = await app.state.redis.pttl(key)
-    response = await client.get("/api/v1/access/check",
-                                params={"permission": "films:recent:read"},
-                                headers={"Authorization": "Bearer "
-                                         + actors["member"]["access_token"]})
+    response = await client.get(
+        "/api/v1/access/check",
+        params={"permission": "films:recent:read"},
+        headers={"Authorization": "Bearer " + actors["member"]["access_token"]},
+    )
     assert response.status_code == 200
     assert 0 < await app.state.redis.pttl(key) <= before
 
@@ -116,8 +135,11 @@ async def test_logged_out_access_is_rejected(client, actors):
     headers = {"Authorization": "Bearer " + actors["member"]["access_token"]}
     logout = await client.post("/api/v1/auth/logout", headers=headers)
     assert logout.status_code == 204
-    response = await client.get("/api/v1/access/check", headers=headers,
-                                params={"permission": "films:public:read"})
+    response = await client.get(
+        "/api/v1/access/check",
+        headers=headers,
+        params={"permission": "films:public:read"},
+    )
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "session_inactive"
 
@@ -125,7 +147,12 @@ async def test_logged_out_access_is_rejected(client, actors):
 @pytest.mark.parametrize("revocation", ["password", "assignment"])
 @pytest.mark.asyncio
 async def test_late_cache_write_cannot_restore_revoked_access(
-    client, app, actors, role, monkeypatch, revocation,
+    client,
+    app,
+    actors,
+    role,
+    monkeypatch,
+    revocation,
 ):
     """Поздний SET после отзыва не возвращает старый токен или назначение."""
     member_id = actors["member"]["id"]
@@ -150,17 +177,23 @@ async def test_late_cache_write_cannot_restore_revoked_access(
         return await original(redis, name, *args, **kwargs)
 
     monkeypatch.setattr(Redis, "set", delayed_set)
-    pending = asyncio.create_task(client.get(
-        "/api/v1/access/check", headers=member,
-        params={"permission": "films:recent:read"},
-    ))
+    pending = asyncio.create_task(
+        client.get(
+            "/api/v1/access/check",
+            headers=member,
+            params={"permission": "films:recent:read"},
+        )
+    )
     try:
         await asyncio.wait_for(started.wait(), timeout=10)
         if revocation == "password":
             response = await client.patch(
-                "/api/v1/users/me", headers=member,
-                json={"current_password": "valid password 🐍",
-                      "password": "another password 🐍"},
+                "/api/v1/users/me",
+                headers=member,
+                json={
+                    "current_password": "valid password 🐍",
+                    "password": "another password 🐍",
+                },
             )
             assert response.status_code == 200
         else:
@@ -170,7 +203,8 @@ async def test_late_cache_write_cannot_restore_revoked_access(
         release.set()
         await pending
     response = await client.get(
-        "/api/v1/access/check", headers=member,
+        "/api/v1/access/check",
+        headers=member,
         params={"permission": "films:recent:read"},
     )
     if revocation == "password":

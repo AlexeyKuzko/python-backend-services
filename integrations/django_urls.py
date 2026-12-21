@@ -19,7 +19,8 @@ class EmailAdminForm(AdminAuthenticationForm):
         """Не ограничивать email длиной стандартного Django username."""
         super().__init__(*args, **kwargs)
         self.fields["username"] = forms.EmailField(
-            label="Email", max_length=254,
+            label="Email",
+            max_length=254,
             widget=forms.EmailInput(attrs={"autofocus": True}),
         )
 

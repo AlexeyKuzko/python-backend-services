@@ -23,8 +23,12 @@ def prepare() -> None:
         ]:
             FilmWork.objects.update_or_create(
                 id=UUID(int=number),
-                defaults=dict(title=title, creation_date=today - timedelta(days=age),
-                              rating=rating, description="Synthetic demo film"),
+                defaults=dict(
+                    title=title,
+                    creation_date=today - timedelta(days=age),
+                    rating=rating,
+                    description="Synthetic demo film",
+                ),
             )
 
 

@@ -4,7 +4,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Request, Response
 from pydantic import (
-    BaseModel, ConfigDict, Field, field_validator, model_validator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
 )
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -83,7 +87,9 @@ class EmptyRequest(BaseModel):
 async def locked_role(session: AsyncSession, role_id: UUID) -> Role:
     """Сериализовать изменения роли, её удаление и назначения."""
     role = await session.scalar(
-        select(Role).where(Role.id == role_id).with_for_update()
+        select(Role)
+        .where(Role.id == role_id)
+        .with_for_update()
         .execution_options(populate_existing=True)
     )
     if role is None:
@@ -99,11 +105,9 @@ async def commit_role(session: AsyncSession) -> None:
         await session.rollback()
         if (
             getattr(exc.orig, "sqlstate", None) == "23505"
-            and getattr(exc.orig.__cause__, "constraint_name", None)
-            == "uq_roles_name"
+            and getattr(exc.orig.__cause__, "constraint_name", None) == "uq_roles_name"
         ):
-            raise ApiError(409, "role_already_exists",
-                           "Имя роли занято") from exc
+            raise ApiError(409, "role_already_exists", "Имя роли занято") from exc
         raise
 
 
@@ -116,21 +120,27 @@ async def invalidate_members(request: Request, user_ids: list[UUID]) -> None:
 
 
 router = APIRouter(
-    prefix="/roles", tags=["roles"],
+    prefix="/roles",
+    tags=["roles"],
     dependencies=[Depends(require_superuser)],
 )
 assignment_router = APIRouter(
-    prefix="/users", tags=["roles"],
+    prefix="/users",
+    tags=["roles"],
     dependencies=[Depends(require_superuser)],
 )
-errors = {code: {"model": ErrorResponse}
-          for code in (401, 403, 422, 500, 503)}
+errors = {code: {"model": ErrorResponse} for code in (401, 403, 422, 500, 503)}
 
 
-@router.post("", status_code=201, response_model=RoleResponse,
-             responses={**errors, 409: {"model": ErrorResponse}})
+@router.post(
+    "",
+    status_code=201,
+    response_model=RoleResponse,
+    responses={**errors, 409: {"model": ErrorResponse}},
+)
 async def create_role(
-    data: RoleCreate, session: AsyncSession = Depends(get_session),
+    data: RoleCreate,
+    session: AsyncSession = Depends(get_session),
 ) -> Role:
     """Создать роль с уникальным именем."""
     role = Role(**data.model_dump())
@@ -146,19 +156,26 @@ async def list_roles(
 ) -> RolePage:
     """Просмотреть роли в порядке имени, затем UUID."""
     roles = await session.scalars(
-        select(Role).order_by(Role.name, Role.id)
-        .limit(pagination.limit).offset(pagination.offset)
+        select(Role)
+        .order_by(Role.name, Role.id)
+        .limit(pagination.limit)
+        .offset(pagination.offset)
     )
-    return RolePage(items=[RoleResponse.model_validate(role)
-                    for role in roles], limit=pagination.limit,
-                    offset=pagination.offset)
+    return RolePage(
+        items=[RoleResponse.model_validate(role) for role in roles],
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
 
 
-@router.patch("/{role_id}", response_model=RoleResponse,
-              responses={**errors, 404: {"model": ErrorResponse},
-                         409: {"model": ErrorResponse}})
+@router.patch(
+    "/{role_id}",
+    response_model=RoleResponse,
+    responses={**errors, 404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+)
 async def change_role(
-    role_id: UUID, data: RoleUpdate,
+    role_id: UUID,
+    data: RoleUpdate,
     session: AsyncSession = Depends(get_session),
 ) -> Role:
     """Атомарно изменить роль и версию, не загружая её участников."""
@@ -170,8 +187,12 @@ async def change_role(
     return role
 
 
-@router.delete("/{role_id}", status_code=204, response_class=Response,
-               responses={**errors, 404: {"model": ErrorResponse}})
+@router.delete(
+    "/{role_id}",
+    status_code=204,
+    response_class=Response,
+    responses={**errors, 404: {"model": ErrorResponse}},
+)
 async def delete_role(
     role_id: UUID,
     session: AsyncSession = Depends(get_session),
@@ -185,12 +206,17 @@ async def delete_role(
 
 
 async def change_assignment(
-    user_id: UUID, role_id: UUID, assigned: bool,
-    request: Request, session: AsyncSession,
+    user_id: UUID,
+    role_id: UUID,
+    assigned: bool,
+    request: Request,
+    session: AsyncSession,
 ) -> Response:
     """Идемпотентно изменить назначение существующих объектов."""
     user = await session.scalar(
-        select(User).where(User.id == user_id).with_for_update()
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
         .execution_options(populate_existing=True),
     )
     if user is None:
@@ -210,11 +236,15 @@ async def change_assignment(
 
 
 @assignment_router.put(
-    "/{user_id}/roles/{role_id}", status_code=204, response_class=Response,
+    "/{user_id}/roles/{role_id}",
+    status_code=204,
+    response_class=Response,
     responses={**errors, 404: {"model": ErrorResponse}},
 )
 async def assign_role(
-    user_id: UUID, role_id: UUID, request: Request,
+    user_id: UUID,
+    role_id: UUID,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     data: EmptyRequest | None = Body(default=None),
 ) -> Response:
@@ -223,11 +253,15 @@ async def assign_role(
 
 
 @assignment_router.delete(
-    "/{user_id}/roles/{role_id}", status_code=204, response_class=Response,
+    "/{user_id}/roles/{role_id}",
+    status_code=204,
+    response_class=Response,
     responses={**errors, 404: {"model": ErrorResponse}},
 )
 async def revoke_role(
-    user_id: UUID, role_id: UUID, request: Request,
+    user_id: UUID,
+    role_id: UUID,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     data: EmptyRequest | None = Body(default=None),
 ) -> Response:

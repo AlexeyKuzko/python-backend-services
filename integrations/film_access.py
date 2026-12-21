@@ -25,12 +25,19 @@ class FilmCatalogue:
     def __init__(self, url: str):
         """Доверять только явному адресу, не использовать прокси окружения."""
         parsed = httpx.URL(url)
-        if (parsed.scheme not in {"http", "https"} or not parsed.host
-                or parsed.userinfo or parsed.query or parsed.fragment):
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.host
+            or parsed.userinfo
+            or parsed.query
+            or parsed.fragment
+        ):
             raise ValueError("Invalid FILM_CATALOG_URL")
         self.url = url
         self.http = httpx.AsyncClient(
-            timeout=2, follow_redirects=False, trust_env=False,
+            timeout=2,
+            follow_redirects=False,
+            trust_env=False,
         )
 
     async def close(self):
@@ -47,7 +54,9 @@ class FilmCatalogue:
             headers["traceparent"] = traceparent
         try:
             response = await self.http.get(
-                self.url, params={"ids": ",".join(ids)}, headers=headers,
+                self.url,
+                params={"ids": ",".join(ids)},
+                headers=headers,
             )
             if response.status_code != 200:
                 raise ValueError("Catalogue unavailable")
@@ -84,12 +93,18 @@ class AgeFilteredElasticsearch:
         document = await self.client.get(**kwargs)
         film_id = document["_source"]["id"]
         public = await self.catalogue.public_ids(
-            [film_id], self.cutoff, self.correlation, self.parent,
+            [film_id],
+            self.cutoff,
+            self.correlation,
+            self.parent,
         )
         if film_id not in public:
-            raise AuthError(403 if self.authenticated else 401,
-                            "permission_denied" if self.authenticated
-                            else "authentication_required")
+            raise AuthError(
+                403 if self.authenticated else 401,
+                "permission_denied"
+                if self.authenticated
+                else "authentication_required",
+            )
         return document
 
     async def search(self, **kwargs):
@@ -97,7 +112,9 @@ class AgeFilteredElasticsearch:
         kwargs["query"] = {
             "bool": {
                 "must": [kwargs["query"]],
-                "filter": [{"range": {"creation_date": {"lte": self.cutoff.isoformat()}}}],
+                "filter": [
+                    {"range": {"creation_date": {"lte": self.cutoff.isoformat()}}}
+                ],
             }
         }
         try:
@@ -108,7 +125,9 @@ class AgeFilteredElasticsearch:
                     return result
                 public = await self.catalogue.public_ids(
                     [hit["_source"]["id"] for hit in hits],
-                    self.cutoff, self.correlation, self.parent,
+                    self.cutoff,
+                    self.correlation,
+                    self.parent,
                 )
                 selected = [hit for hit in hits if hit["_source"]["id"] in public]
                 return {"hits": {"hits": selected}}
@@ -123,8 +142,11 @@ def film_dates(request):
     from movies.models import FilmWork
 
     if request.method != "GET":
-        return JsonResponse({"error": {"code": "method_not_allowed"}},
-                            status=405, headers={"Allow": "GET"})
+        return JsonResponse(
+            {"error": {"code": "method_not_allowed"}},
+            status=405,
+            headers={"Allow": "GET"},
+        )
     try:
         correlation = request_id(request.headers.get("X-Request-Id"))
         values = request.GET.get("ids", "").split(",")
@@ -132,17 +154,26 @@ def film_dates(request):
             raise ValueError("Invalid batch")
         ids = [UUID(value) for value in values]
     except ValueError:
-        return JsonResponse({"error": {"code": "validation_error"}},
-                            status=400)
+        return JsonResponse({"error": {"code": "validation_error"}}, status=400)
     try:
-        rows = FilmWork.objects.filter(id__in=ids).order_by().values_list(
-            "id", "creation_date",
+        rows = (
+            FilmWork.objects.filter(id__in=ids)
+            .order_by()
+            .values_list(
+                "id",
+                "creation_date",
+            )
         )
-        dates = {str(film_id): value.isoformat() if value else None
-                 for film_id, value in rows}
-        return JsonResponse({"dates": dates}, headers={
-            "X-Request-Id": correlation, "Cache-Control": "no-store",
-        })
+        dates = {
+            str(film_id): value.isoformat() if value else None
+            for film_id, value in rows
+        }
+        return JsonResponse(
+            {"dates": dates},
+            headers={
+                "X-Request-Id": correlation,
+                "Cache-Control": "no-store",
+            },
+        )
     except DatabaseError:
-        return JsonResponse({"error": {"code": "catalogue_unavailable"}},
-                            status=503)
+        return JsonResponse({"error": {"code": "catalogue_unavailable"}}, status=503)

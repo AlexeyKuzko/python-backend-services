@@ -23,14 +23,23 @@ async def prepare() -> None:
                     email=f"{name}@example.com",
                     password=os.environ[f"DEMO_{name.upper()}_PASSWORD"],
                 )
-                await db.execute(insert(User).values(
-                    email=str(account.email),
-                    password_hash=hash_password(account.password),
-                    is_superuser=name == "admin",
-                ).on_conflict_do_nothing(index_elements=[User.email]))
-            await db.execute(insert(Role).values(
-                name="Premieres", permissions=["films:recent:read"],
-            ).on_conflict_do_nothing(index_elements=[Role.name]))
+                await db.execute(
+                    insert(User)
+                    .values(
+                        email=str(account.email),
+                        password_hash=hash_password(account.password),
+                        is_superuser=name == "admin",
+                    )
+                    .on_conflict_do_nothing(index_elements=[User.email])
+                )
+            await db.execute(
+                insert(Role)
+                .values(
+                    name="Premieres",
+                    permissions=["films:recent:read"],
+                )
+                .on_conflict_do_nothing(index_elements=[Role.name])
+            )
     finally:
         await engine.dispose()
 

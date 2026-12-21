@@ -13,8 +13,12 @@ from auth_service.settings import Settings
 
 
 password_hasher = PasswordHasher(
-    time_cost=2, memory_cost=19456, parallelism=1,
-    salt_len=16, hash_len=32, type=Type.ID,
+    time_cost=2,
+    memory_cost=19456,
+    parallelism=1,
+    salt_len=16,
+    hash_len=32,
+    type=Type.ID,
 )
 
 
@@ -32,18 +36,29 @@ def verify_password(password_hash: str, password: str) -> bool:
 
 
 def create_access_token(
-    user_id: UUID, sid: UUID, expires_at: int, settings: Settings,
+    user_id: UUID,
+    sid: UUID,
+    expires_at: int,
+    settings: Settings,
 ) -> tuple[str, int]:
     """Выдать JWT не дольше 15 минут и оставшегося срока сессии."""
     now = int(time.time())
     expires_in = min(900, expires_at - now)
     if expires_in <= 0:
         raise ApiError(401, "session_inactive", "Сессия завершена")
-    token = jwt.encode({
-        "sub": str(user_id), "sid": str(sid), "jti": str(uuid4()),
-        "iat": now, "exp": now + expires_in,
-        "iss": settings.jwt_issuer, "aud": settings.jwt_audience,
-    }, settings.jwt_secret.get_secret_value(), algorithm="HS256")
+    token = jwt.encode(
+        {
+            "sub": str(user_id),
+            "sid": str(sid),
+            "jti": str(uuid4()),
+            "iat": now,
+            "exp": now + expires_in,
+            "iss": settings.jwt_issuer,
+            "aud": settings.jwt_audience,
+        },
+        settings.jwt_secret.get_secret_value(),
+        algorithm="HS256",
+    )
     return token, expires_in
 
 
@@ -70,8 +85,10 @@ def decode_access_token(token: str, settings: Settings) -> AccessClaims:
     """Проверить HS256, подпись, обязательные claims и срок действия."""
     try:
         payload = jwt.decode(
-            token, settings.jwt_secret.get_secret_value(),
-            algorithms=["HS256"], issuer=settings.jwt_issuer,
+            token,
+            settings.jwt_secret.get_secret_value(),
+            algorithms=["HS256"],
+            issuer=settings.jwt_issuer,
             audience=settings.jwt_audience,
             options={
                 "require": ["sub", "sid", "jti", "iat", "exp", "iss", "aud"],

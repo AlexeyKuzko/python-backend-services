@@ -24,9 +24,7 @@ async def create_superuser(settings: DatabaseSettings, data: Registration):
     try:
         factory = async_sessionmaker(engine, expire_on_commit=False)
         async with factory() as session:
-            password_hash = await run_in_threadpool(
-                hash_password, data.password
-            )
+            password_hash = await run_in_threadpool(hash_password, data.password)
             return await create_user(
                 session, str(data.email), password_hash, is_superuser=True
             )
@@ -36,10 +34,8 @@ async def create_superuser(settings: DatabaseSettings, data: Registration):
 
 def main(argv: list[str] | None = None) -> int:
     """Прочитать email и скрытый пароль; вернуть код завершения команды."""
-    parser = argparse.ArgumentParser(
-        description="Создать суперпользователя Auth")
-    parser.add_argument("--email", required=True,
-                        help="Email новой учётной записи")
+    parser = argparse.ArgumentParser(description="Создать суперпользователя Auth")
+    parser.add_argument("--email", required=True, help="Email новой учётной записи")
     args = parser.parse_args(argv)
     try:
         settings = DatabaseSettings()
@@ -53,8 +49,10 @@ def main(argv: list[str] | None = None) -> int:
         data = Registration(email=args.email, password=password)
         asyncio.run(create_superuser(settings, data))
     except ValidationError:
-        print("Проверьте DATABASE_URL, email и длину пароля (15–128 символов)",
-              file=sys.stderr)
+        print(
+            "Проверьте DATABASE_URL, email и длину пароля (15–128 символов)",
+            file=sys.stderr,
+        )
         return 1
     except GetPassWarning:
         print("Для скрытого ввода пароля нужен терминал", file=sys.stderr)
@@ -66,8 +64,7 @@ def main(argv: list[str] | None = None) -> int:
         print(exc.message, file=sys.stderr)
         return 1
     except (OSError, TimeoutError, DBAPIError):
-        print("Не удалось сохранить пользователя в PostgreSQL",
-              file=sys.stderr)
+        print("Не удалось сохранить пользователя в PostgreSQL", file=sys.stderr)
         return 1
     print("Суперпользователь создан")
     return 0

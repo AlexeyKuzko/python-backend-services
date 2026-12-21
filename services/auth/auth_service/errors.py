@@ -33,8 +33,12 @@ class ApiError(Exception):
     """Ошибка, которую разрешено вернуть клиенту."""
 
     def __init__(
-        self, status_code: int, code: str, message: str,
-        *, retry_after: int | None = None,
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        *,
+        retry_after: int | None = None,
     ):
         """Сохранить публичные атрибуты ошибки."""
         super().__init__(message)
@@ -69,29 +73,37 @@ def install_handlers(app: FastAPI) -> None:
         """Вернуть безопасный ответ при отказе подключения Redis."""
         return JSONResponse(
             status_code=503,
-            content=ErrorResponse(error=Error(
-                code="dependency_unavailable", message="Redis недоступен",
-            )).model_dump(),
+            content=ErrorResponse(
+                error=Error(
+                    code="dependency_unavailable",
+                    message="Redis недоступен",
+                )
+            ).model_dump(),
         )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(
-        request: Request, exc: RequestValidationError,
+        request: Request,
+        exc: RequestValidationError,
     ):
         """Исключить исходные значения и контекст валидатора."""
         details = [
             ErrorDetail(
-                loc=list(error["loc"]), type=error["type"],
+                loc=list(error["loc"]),
+                type=error["type"],
                 message="Некорректное значение поля",
             )
             for error in exc.errors()
         ]
         return JSONResponse(
             status_code=422,
-            content=ErrorResponse(error=Error(
-                code="validation_error", message="Некорректный запрос",
-                details=details,
-            )).model_dump(),
+            content=ErrorResponse(
+                error=Error(
+                    code="validation_error",
+                    message="Некорректный запрос",
+                    details=details,
+                )
+            ).model_dump(),
         )
 
     @app.exception_handler(Exception)
@@ -100,7 +112,10 @@ def install_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=500,
             headers={"X-Request-Id": request.state.request_id},
-            content=ErrorResponse(error=Error(
-                code="internal_error", message="Внутренняя ошибка сервиса",
-            )).model_dump(),
+            content=ErrorResponse(
+                error=Error(
+                    code="internal_error",
+                    message="Внутренняя ошибка сервиса",
+                )
+            ).model_dump(),
         )

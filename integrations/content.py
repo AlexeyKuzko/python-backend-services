@@ -14,18 +14,24 @@ from integrations.film_access import AgeFilteredElasticsearch, FilmCatalogue
 
 def auth_error_response(exc):
     """Вернуть одинаковые ошибки проверки Auth и политики возраста."""
-    headers = ({"WWW-Authenticate": "Bearer"} if exc.status == 401 else {})
+    headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else {}
     if exc.retry_after is not None:
         headers["Retry-After"] = str(exc.retry_after)
-    return JSONResponse({"error": {"code": exc.code}},
-                        status_code=exc.status, headers=headers)
+    return JSONResponse(
+        {"error": {"code": exc.code}}, status_code=exc.status, headers=headers
+    )
 
 
 class ContentAdapter:
     """Проверять Auth перед обработчиками и кэшем исходного приложения."""
 
-    def __init__(self, app, client: AuthClient, permission: str,
-                 catalogue: FilmCatalogue | None = None):
+    def __init__(
+        self,
+        app,
+        client: AuthClient,
+        permission: str,
+        catalogue: FilmCatalogue | None = None,
+    ):
         """Выбрать требуемое право для экземпляра API при его запуске."""
         if permission not in {"films:public:read", "films:recent:read"}:
             raise ValueError("Unknown AUTH_CONTENT_PERMISSION")
@@ -58,8 +64,9 @@ class ContentAdapter:
         try:
             correlation = request_id(request.headers.get("x-request-id"))
         except ValueError:
-            response = JSONResponse({"error": {"code": "invalid_request_id"}},
-                                    status_code=400)
+            response = JSONResponse(
+                {"error": {"code": "invalid_request_id"}}, status_code=400
+            )
             await response(scope, receive, send)
             return
         scope.setdefault("state", {})["request_id"] = correlation
@@ -67,10 +74,13 @@ class ContentAdapter:
         async def correlated_send(message):
             if message["type"] == "http.response.start":
                 message["headers"] = [
-                    (key, value) for key, value in message.get("headers", [])
+                    (key, value)
+                    for key, value in message.get("headers", [])
                     if key.lower() not in {b"x-request-id", b"cache-control"}
-                ] + [(b"x-request-id", correlation.encode("ascii")),
-                     (b"cache-control", b"no-store")]
+                ] + [
+                    (b"x-request-id", correlation.encode("ascii")),
+                    (b"cache-control", b"no-store"),
+                ]
             await send(message)
 
         try:
@@ -82,10 +92,13 @@ class ContentAdapter:
                 raise AuthError(401, "authentication_required")
             if credentials:
                 user = await asyncio.to_thread(
-                    self.client.user, credentials.credentials, correlation,
+                    self.client.user,
+                    credentials.credentials,
+                    correlation,
                     request.headers.get("traceparent"),
-                    client_ip=(request.client.host
-                               if request.client is not None else None),
+                    client_ip=(
+                        request.client.host if request.client is not None else None
+                    ),
                 )
                 if not user.allows(self.permission):
                     raise AuthError(403, "permission_denied")
@@ -108,17 +121,28 @@ def create_app():
     from db.elastic import ElasticsearchFilmStorage, get_elastic
     from db.redis import get_cache
 
-    catalogue = FilmCatalogue(os.getenv(
-        "FILM_CATALOG_URL", "http://django:8000/_internal/film-dates",
-    ))
+    catalogue = FilmCatalogue(
+        os.getenv(
+            "FILM_CATALOG_URL",
+            "http://django:8000/_internal/film-dates",
+        )
+    )
 
-    def storage(request: Request, client=Depends(get_elastic),
-                cache=Depends(get_cache)):
+    def storage(
+        request: Request, client=Depends(get_elastic), cache=Depends(get_cache)
+    ):
         user = getattr(request.state, "auth_user", None)
         unrestricted = user is not None and user.allows("films:recent:read")
-        source = client if unrestricted else AgeFilteredElasticsearch(
-            client, catalogue, user is not None, request.state.request_id,
-            request.headers.get("traceparent"),
+        source = (
+            client
+            if unrestricted
+            else AgeFilteredElasticsearch(
+                client,
+                catalogue,
+                user is not None,
+                request.state.request_id,
+                request.headers.get("traceparent"),
+            )
         )
         films = ElasticsearchFilmStorage(source, settings.elastic_index)
         # Общий кэш содержит всю выдачу; ограниченный просмотр его не читает.
@@ -131,8 +155,10 @@ def create_app():
     upstream.add_exception_handler(AuthError, access_error)
     return ContentAdapter(
         upstream,
-        AuthClient(os.getenv("AUTH_API_URL", "http://127.0.0.1:8001/api/v1"),
-                   float(os.getenv("AUTH_TIMEOUT", "2"))),
+        AuthClient(
+            os.getenv("AUTH_API_URL", "http://127.0.0.1:8001/api/v1"),
+            float(os.getenv("AUTH_TIMEOUT", "2")),
+        ),
         os.getenv("AUTH_CONTENT_PERMISSION", "films:public:read"),
         catalogue,
     )

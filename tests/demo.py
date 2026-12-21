@@ -24,10 +24,15 @@ def request(client, method, url, status=200, token=None, **kwargs):
 
 
 def login(client, name):
-    return request(client, "POST", f"{AUTH}/auth/login", json={
-        "email": f"{name}@example.com",
-        "password": os.environ[f"DEMO_{name.upper()}_PASSWORD"],
-    })["access_token"]
+    return request(
+        client,
+        "POST",
+        f"{AUTH}/auth/login",
+        json={
+            "email": f"{name}@example.com",
+            "password": os.environ[f"DEMO_{name.upper()}_PASSWORD"],
+        },
+    )["access_token"]
 
 
 def catalogue(client, token, expected):
@@ -51,7 +56,9 @@ def check(client):
     role = next(r for r in roles if r["name"] == "Premieres")
     grant = f"{AUTH}/users/{user['id']}/roles/{role['id']}"
     if "films:recent:read" in user["permissions"]:
-        raise RuntimeError("Remove the viewer's existing premiere access before this check")
+        raise RuntimeError(
+            "Remove the viewer's existing premiere access before this check"
+        )
 
     request(client, "GET", f"{FILMS}/{RECENT}", 403, viewer)
     catalogue(client, viewer, {OLD})
