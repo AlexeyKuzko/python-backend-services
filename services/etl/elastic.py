@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from elastic_transport import ConnectionError, ConnectionTimeout
@@ -53,6 +53,7 @@ MOVIES_INDEX: dict[str, Any] = {
         "properties": {
             "id": {"type": "keyword"},
             "imdb_rating": {"type": "float"},
+            "creation_date": {"type": "date", "format": "strict_date"},
             "genres": {"type": "keyword"},
             "title": {
                 "type": "text",
@@ -113,9 +114,25 @@ class ElasticsearchLoader:
         )
 
     @backoff(exceptions=(ConnectionError, ConnectionTimeout))
-    def ensure_index(self) -> None:
-        if not self.client.indices.exists(index=self.index):
-            self.client.indices.create(
+    def ensure_index(self, reset_checkpoint: Callable[[], None]) -> None:
+        indices = self.client.indices
+        if indices.exists(index=self.index):
+            mapping = indices.get_mapping(index=self.index)[self.index]["mappings"]
+            if "creation_date" in mapping["properties"]:
+                return
+            # Reset first so a crash between steps cannot skip the backfill.
+            reset_checkpoint()
+            indices.put_mapping(
+                index=self.index,
+                properties={
+                    "creation_date": MOVIES_INDEX["mappings"]["properties"][
+                        "creation_date"
+                    ]
+                },
+            )
+        else:
+            reset_checkpoint()
+            indices.create(
                 index=self.index,
                 settings=MOVIES_INDEX["settings"],
                 mappings=MOVIES_INDEX["mappings"],

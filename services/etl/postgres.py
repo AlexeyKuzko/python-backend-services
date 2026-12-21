@@ -179,6 +179,7 @@ class PostgresExtractor:
             SELECT
                 fw.id,
                 fw.rating,
+                fw.creation_date,
                 fw.title,
                 fw.description,
                 COALESCE(g.genres, ARRAY[]::text[]) AS genres,

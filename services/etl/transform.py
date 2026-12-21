@@ -24,6 +24,9 @@ class DataTransformer:
         return {
             "id": str(row["id"]),
             "imdb_rating": row.get("rating"),
+            "creation_date": row["creation_date"].isoformat()
+            if row["creation_date"]
+            else None,
             "genres": sorted({str(genre) for genre in (row.get("genres") or [])}),
             "title": row["title"],
             "description": row.get("description"),

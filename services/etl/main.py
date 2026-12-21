@@ -72,7 +72,7 @@ class ETLService:
         return sum(self.process_entity(entity) for entity in self.entities)
 
     def run_forever(self, poll_interval: float) -> None:
-        self.loader.ensure_index()
+        self.loader.ensure_index(self.state.reset)
         while True:
             if self.run_once() == 0:
                 time.sleep(poll_interval)

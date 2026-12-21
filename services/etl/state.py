@@ -53,8 +53,13 @@ class State:
         self._state = storage.retrieve_state()
 
     def set_state(self, key: str, value: Any) -> None:
-        self._state[key] = deepcopy(value)
-        self.storage.save_state(self._state)
+        updated = {**self._state, key: deepcopy(value)}
+        self.storage.save_state(updated)
+        self._state = updated
+
+    def reset(self) -> None:
+        self.storage.save_state({})
+        self._state = {}
 
     def get_state(self, key: str) -> Any | None:
         return deepcopy(self._state.get(key))

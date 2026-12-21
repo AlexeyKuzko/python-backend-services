@@ -68,7 +68,7 @@ class FilmCatalogue:
 
 
 class AgeFilteredElasticsearch:
-    """Сохранить запросы старого API и отбирать доступные фильмы до offset."""
+    """Отбирать фильмы в индексе и сверять дату в Django перед выдачей."""
 
     def __init__(self, client, catalogue, authenticated, correlation, parent):
         """Зафиксировать права и календарную границу одного запроса."""
@@ -93,55 +93,27 @@ class AgeFilteredElasticsearch:
         return document
 
     async def search(self, **kwargs):
-        """Обойти снимок малыми пакетами; ограничить длительность запроса."""
-        pit_id = None
+        """Фильтр применяется до пагинации. Изменения в Django могут опередить ETL."""
+        kwargs["query"] = {
+            "bool": {
+                "must": [kwargs["query"]],
+                "filter": [{"range": {"creation_date": {"lte": self.cutoff.isoformat()}}}],
+            }
+        }
         try:
             async with asyncio.timeout(5):
-                offset = kwargs.pop("from_", 0)
-                size = kwargs.pop("size", 50)
-                pit = await self.client.open_point_in_time(
-                    index=kwargs.pop("index"), keep_alive="1m",
+                result = await self.client.search(**kwargs)
+                hits = result["hits"]["hits"]
+                if not hits:
+                    return result
+                public = await self.catalogue.public_ids(
+                    [hit["_source"]["id"] for hit in hits],
+                    self.cutoff, self.correlation, self.parent,
                 )
-                pit_id = pit["id"]
-                selected, skipped = [], 0
-                while len(selected) < size:
-                    response = await self.client.search(
-                        **kwargs, size=100,
-                        pit={"id": pit_id, "keep_alive": "1m"},
-                    )
-                    pit_id = response.get("pit_id", pit_id)
-                    hits = response["hits"]["hits"]
-                    if not hits:
-                        break
-                    public = await self.catalogue.public_ids(
-                        [hit["_source"]["id"] for hit in hits], self.cutoff,
-                        self.correlation, self.parent,
-                    )
-                    for hit in hits:
-                        if hit["_source"]["id"] in public:
-                            if skipped >= offset:
-                                selected.append(hit)
-                                if len(selected) == size:
-                                    break
-                            skipped += 1
-                    if len(hits) < 100:
-                        break
-                    after = hits[-1]["sort"]
-                    if after == kwargs.get("search_after"):
-                        raise AuthError(503, "catalogue_unavailable")
-                    kwargs["search_after"] = after
+                selected = [hit for hit in hits if hit["_source"]["id"] in public]
                 return {"hits": {"hits": selected}}
         except TimeoutError:
             raise AuthError(503, "catalogue_unavailable") from None
-        finally:
-            if pit_id is not None:
-                try:
-                    await asyncio.wait_for(
-                        self.client.close_point_in_time(id=pit_id), timeout=1,
-                    )
-                except Exception:
-                    # Неудачное закрытие не раскрывает данные; PIT истечёт сам.
-                    pass
 
 
 def film_dates(request):
