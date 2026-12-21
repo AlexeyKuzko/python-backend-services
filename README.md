@@ -1,100 +1,125 @@
 # python-backend-services
 
-Бэкенд онлайн-кинотеатра на Python. Редактор ведёт каталог в Django, поисковый API читает его из Elasticsearch, а отдельный сервис авторизации управляет доступом к премьерам.
+[![Tests](https://github.com/AlexeyKuzko/python-backend-services/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/AlexeyKuzko/python-backend-services/actions/workflows/tests.yml)
+![Python 3.11 and 3.12](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)
+[![Coverage](https://img.shields.io/badge/coverage-Auth%2083%25%20%C2%B7%20Content%2098%25-237A49)](https://github.com/AlexeyKuzko/python-backend-services/actions/workflows/tests.yml)
 
-**Главный сценарий** — выдать зрителю доступ, открыть фильм, отозвать роль и повторить запрос с тем же токеном. Даже при заполненном кэше карточка снова возвращает `403`, а фильм исчезает из списка и поиска.
+[Русская версия](README.ru.md) · [Search benchmarks](docs/performance.md) · [Integration tests](tests/)
 
-## Быстрый запуск
+A Python backend for a movie catalogue. Editors publish films in Django. Viewers search the catalogue through FastAPI. A separate Auth service controls access to premieres.
 
-Нужны Docker с Compose v2.24+ и Linux-контейнерами, Make и OpenSSL. Локальный Python и аккаунт Яндекса не требуются. Команды выполняются из корня репозитория.
+**What happens when a viewer loses access to a cached film?** The next request with the same token returns `403`. The film disappears from lists and search results while its Redis entry is still alive. Run [the scenario](tests/demo.py) locally with two commands.
+
+## Quick start
+
+Use Docker Compose v2.24+ with Linux containers, Make and OpenSSL. Run both commands from the repository root.
 
 ```sh
 make demo
 make check
 ```
 
-При первом запуске Make генерирует локальный `.env`. Стенд применяет миграции, создаёт два фильма и две учётные записи, затем ждёт индексации. Повторный запуск сохраняет данные в томах Docker. Остановка — `make down`.
+The first run generates local passwords in `.env`, applies migrations, creates two users and two films, and waits for indexing. Keep `.env` with the Docker volumes. Regenerating it does not reset database credentials. Use `make down` to stop the demo and retain the data.
 
-| Интерфейс | Как проверить |
-|---|---|
-| [Content API](http://localhost:18000/api/openapi) | Выполнить [поиск Demo](http://localhost:18000/api/v1/films/search?query=Demo). Гостю виден только *Night Train*. |
-| [Auth API](http://localhost:18001/docs) | Авторизоваться через `POST /api/v1/auth/login`. Для запросов к защищённым методам использовать полученный access-токен. |
-| [Django Admin](http://localhost:18080/admin/) | Войти как `admin@example.com`. В каталоге видны *Night Train* и *First Light*. |
+| Try it locally | What to look for |
+| --- | --- |
+| [Content API](http://localhost:18000/api/openapi) | [Search for Demo](http://localhost:18000/api/v1/films/search?query=Demo) as a guest. Only *Night Train* is visible. |
+| [Auth API](http://localhost:18001/docs) | Log in with `POST /api/v1/auth/login` as `viewer@example.com` or `admin@example.com`. Use `DEMO_VIEWER_PASSWORD` or `DEMO_ADMIN_PASSWORD` from `.env`. |
+| [Django Admin](http://localhost:18080/admin/) | Sign in as `admin@example.com`. Both *Night Train* and *First Light* are in the catalogue. |
 
-Пароли `admin@example.com` и `viewer@example.com` находятся в локальном файле `.env` в переменных `DEMO_ADMIN_PASSWORD` и `DEMO_VIEWER_PASSWORD`. Сохраните файл между запусками. Удаление файла не меняет пароли в уже созданных базах.
+## Grant and revoke access
 
-### Что проверяет make check
+Films released less than three calendar years ago require `films:recent:read`. The check uses the real gateway, a single viewer token and the `Premieres` role. It removes the grant in a `finally` block and refuses to change a viewer who already has access.
 
-[Сценарий через Nginx](tests/demo.py) использует рабочие API демостенда. Для фильма моложе трёх лет нужно право `films:recent:read`.
+```mermaid
+sequenceDiagram
+    actor Admin
+    actor Viewer
+    participant Auth
+    participant Content
+    participant Redis
+    Viewer->>Content: GET premiere
+    Content->>Auth: Check viewer session and permissions
+    Auth-->>Content: Public films only
+    Content-->>Viewer: 403
+    Admin->>Auth: PUT viewer role
+    Auth-->>Admin: 204
+    Viewer->>Content: GET premiere with the same token
+    Content->>Auth: Check permissions again
+    Auth-->>Content: Premiere access
+    Content->>Redis: Read or populate the film cache
+    Content-->>Viewer: 200
+    Admin->>Auth: DELETE viewer role
+    Auth-->>Admin: 204
+    Viewer->>Content: GET premiere with the same token
+    Content->>Auth: Check permissions again
+    Auth-->>Content: Public films only
+    Content-->>Viewer: 403
+    Note over Content,Redis: Cached film still exists
+```
 
-| Состояние зрителя | Карточка премьеры | Список и поиск |
-|---|---|---|
-| Гость | 401 | Только старый фильм |
-| После входа | 403 | Только старый фильм |
-| Администратор назначил роль Premieres | 200 | Оба фильма |
-| Администратор отозвал роль | 403 | Только старый фильм |
-
-Проверка временно назначает демозрителю роль и снимает её в блоке `finally`. Если у зрителя уже есть право на премьеры, сценарий прерывается до изменения ролей.
-
-## Архитектура
+## Architecture
 
 ```mermaid
 flowchart LR
     G[Nginx] --> D[Django Admin]
     G --> C[Content API]
     G --> A[Auth API]
-    D -->|вход| A
-    D --> P[(PostgreSQL · каталог)]
+    D -->|login| A
+    D --> P[(PostgreSQL · catalogue)]
     P --> E[ETL]
     E --> S[(Elasticsearch)]
-    C -->|поиск| S
-    C -->|даты выхода| D
-    C -->|проверка сессии| A
+    C -->|search| S
+    C -->|verify dates| D
+    C -->|check session| A
     C --> R[(Redis)]
     A --> R
-    A --> U[(PostgreSQL · пользователи)]
+    A --> U[(PostgreSQL · users)]
 ```
 
-| Компонент | Ключевые решения |
-|---|---|
-| [Auth](services/auth/auth_service/) | FastAPI, SQLAlchemy, Alembic. Ротация refresh-токенов, отзыв сессий, роли, лимиты запросов и опциональный вход через Яндекс. |
-| [Admin](services/admin/movies/) | Django и PostgreSQL. Каталог, жанры и участники. [Вход через Auth](integrations/django.py) доступен суперпользователю. |
-| [ETL](services/etl/main.py) | Пакетная загрузка из PostgreSQL, обработка изменений по паре `(modified, id)`, сохранение позиции после успешной записи в индекс. |
-| [Content](services/content/src/) | Асинхронный FastAPI, полнотекстовый поиск, сортировка, пагинация и Redis. |
-| [Интеграции](integrations/) | Nginx выдаёт идентификатор запроса. Адаптер проверяет права до чтения кэша и [фильтрует фильмы до пагинации](integrations/film_access.py). |
+## Engineering decisions
 
-При ограниченном доступе API получает даты релиза из Django и не читает общий кэш полной выдачи. Это исключает показ премьеры из ранее заполненного кэша. Цена такого решения — дополнительные запросы к каталогу. Если сервис дат недоступен, ограниченная выдача возвращает `503`.
+| Decision | Benefit and trade-off |
+| --- | --- |
+| [Index release dates](services/etl/elastic.py) | Elasticsearch applies `bool.filter` before sorting and pagination. A deep page needs one search and at most one batch of dates from Django. |
+| [Recheck the returned page](integrations/film_access.py) | A date change can restrict access before ETL catches up. The API drops stale hits, so a page may temporarily be shorter. A failed date check returns `503`. |
+| [Check access before Redis](integrations/content.py) | Only unrestricted users share cached responses. Guests and restricted viewers bypass that cache. Public requests still work during an Auth outage. Requests carrying a bearer token fail closed. |
+| [Checkpoint after a successful bulk write](services/etl/main.py) | ETL tracks `(modified, id)` in PostgreSQL order. Replaying a batch replaces documents by film UUID. On startup a missing index or an older mapping without `creation_date` triggers a backfill. |
 
-## Тесты
+**Search performance.** On a local catalogue of 2,002 films, page 10 p95 went from **200 ms to 39 ms**. [Full results, including the first iteration that hurt page 1 throughput](docs/performance.md).
+
+## Tests and CI
 
 ```sh
 make test
 ```
 
-[Скрипт](scripts/test.sh) создаёт временный проект Compose без публикации портов и удаляет его тома после проверки. Он не требует запущенного демо. На машине с небольшим объёмом памяти перед тестами можно остановить демо командой `make down`.
+[The test script](scripts/test.sh) runs one disposable Compose project with no host ports. It removes its own volumes on exit. You can stop the demo first on a memory-constrained machine.
 
-- [Auth](services/auth/tests/) — контракты HTTP, миграции, конкурентное обновление сессий, отзыв прав, OAuth с имитацией провайдера и отказы зависимостей.
-- [Content](services/content/tests/functional/src/) — HTTP-запросы к API с тестовым индексом Elasticsearch и Redis. Проверяются поиск, пагинация, сортировка и поведение кэша.
-- [Сквозная проверка](tests/demo.py) — загрузка фильмов из Django через ETL и изменение видимости релизов через API ролей.
+- [Auth](services/auth/tests/) covers sessions, concurrent refresh, access control, migrations, rate limits and OAuth with a simulated provider.
+- [Content](services/content/tests/functional/src/) calls a running API with an isolated Elasticsearch index and Redis database.
+- [ETL](tests/test_etl.py) exercises replay, timeouts, rejected writes, checkpoint recovery and mapping upgrades.
+- [End-to-end checks](tests/) create films in Django, verify indexing and pagination, pause ETL, revoke access with a warm cache and stop Redis, Auth and Elasticsearch to check failure behaviour.
 
-В [GitHub Actions](.github/workflows/tests.yml) запускается та же команда при push и pull request.
+[GitHub Actions](.github/workflows/tests.yml) runs Ruff, Gitleaks and `make test`. The coverage badge records the v1.0.0 snapshot. Each run reports statement coverage for Auth and the running Content API separately in its job summary.
 
-## Дополнительные возможности
+## Trace a role change
 
-**Трассировка Auth.** После `make demo` можно добавить Jaeger и открыть [интерфейс трассировок](http://localhost:16686) для сервиса `auth`.
+After `make demo`, start Jaeger, run the scenario and open [Jaeger](http://localhost:16686). Choose service `auth` and the `DELETE /api/v1/users/{user_id}/roles/{role_id}` operation. Match `http.request_id` to a gateway log entry.
 
 ```sh
 docker compose -f compose.yaml -f compose.override.yaml -f compose.tracing.yaml up -d --wait
 make check
-docker compose -f compose.yaml -f compose.override.yaml -f compose.tracing.yaml down
 ```
 
-**Яндекс OAuth.** Для реального входа добавьте в `.env` значения `YANDEX_CLIENT_ID`, `YANDEX_CLIENT_SECRET` и `YANDEX_REDIRECT_URI`. Используйте адрес возврата `http://localhost:18001/api/v1/auth/yandex/callback` и повторите `make demo`. Без этих параметров вход по email работает самостоятельно.
+![Jaeger trace of Auth returning HTTP 204 for the role revocation](docs/jaeger.png)
 
-## Границы демо
+This trace covers the Auth request. Stop the demo and Jaeger with `docker compose -f compose.yaml -f compose.override.yaml -f compose.tracing.yaml down`.
 
-- Стенд рассчитан на локальный запуск. Порты шлюза привязаны к loopback, Django использует сервер разработки. Для внешнего доступа потребуется отдельная конфигурация.
-- Индексация асинхронная. ETL переносит новые и изменённые записи. Физическое удаление фильмов из индекса и автоматическое восстановление индекса при потере тома Elasticsearch не реализованы.
-- Полная выдача может оставаться в кэше до пяти минут. Доступ к ней проверяется на каждый запрос. При пересоздании Redis завершаются активные сессии.
+## Scope
 
-Проект вырос из индивидуальных работ курса «Мидл Python-разработчик» Яндекс Практикума. Для этой версии я объединил сервисы, подключил загрузку каталога, добавил синтетические данные и сквозную проверку прав. В репозитории нет учебных дампов и текстов заданий.
+The demo binds published ports to loopback and uses Django's development server. Indexing is asynchronous and covers inserts and updates. Hard deletes are not propagated. Full-access results may be cached for five minutes. Recreating Redis ends active sessions.
+
+For optional Yandex OAuth, set `YANDEX_CLIENT_ID`, `YANDEX_CLIENT_SECRET` and `YANDEX_REDIRECT_URI` in `.env`, register `http://localhost:18001/api/v1/auth/yandex/callback` as the callback and rerun `make demo`.
+
+This project grew out of my individual assignments in Yandex Practicum's Middle Python Developer course. I integrated the services, connected the catalogue to search and added synthetic fixtures, end-to-end tests and reproducible benchmarks.
