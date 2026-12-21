@@ -1,0 +1,15 @@
+services:
+  auth:
+    # The isolated load test needs more than 90 lookups per user per minute.
+    environment:
+      REQUEST_USER_LIMIT: "10000"
+  load:
+    build:
+      context: ${BENCH_DIR}
+      dockerfile_inline: |
+        FROM python:3.12-slim
+        RUN pip install --no-cache-dir locust==2.48.0 redis==7.4.0
+        COPY load.py /load.py
+        CMD ["python", "-u", "/load.py"]
+    environment:
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD}
