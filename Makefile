@@ -10,7 +10,7 @@ check:
 	docker compose exec -T auth python - < tests/demo.py
 
 test:
-	sh scripts/test.sh
+	bash scripts/test.sh
 
 down:
 	docker compose down

@@ -10,7 +10,12 @@ services:
 
   # Test the original API directly, without role filters or a shared demo index.
   api:
-    build: ./services/content
+    build:
+      context: ./services/content
+      target: tests
+    working_dir: /opt/app/src
+    # Measure the server that handles HTTP requests, not the functional test client.
+    command: ["coverage", "run", "--source=.", "--save-signal=USR1", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       ELASTIC_HOST: elasticsearch
       ELASTIC_INDEX: test_movies
