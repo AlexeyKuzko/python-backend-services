@@ -4,6 +4,7 @@ import os
 from uuid import UUID
 
 import httpx
+from redis import Redis
 
 AUTH = "http://gateway:8001/api/v1"
 FILMS = "http://gateway:8000/api/v1/films"
@@ -69,11 +70,20 @@ def check(client):
             film = request(client, "GET", f"{FILMS}/{RECENT}", token=viewer)
             assert film["uuid"] == RECENT
         catalogue(client, viewer, {OLD, RECENT})
+        key = f"films:detail:{RECENT}"
+        with Redis(host="redis", db=1, socket_timeout=2) as cache:
+            assert 0 < cache.ttl(key) <= 300, "Premiere was not cached"
+        request(client, "GET", f"{FILMS}/{RECENT}", 401)
+        catalogue(client, None, {OLD})
         print("Role granted: premiere available (200), cache warmed")
     finally:
         request(client, "DELETE", grant, 204, admin)
     request(client, "GET", f"{FILMS}/{RECENT}", 403, viewer)
     catalogue(client, viewer, {OLD})
+    with Redis(host="redis", db=1, socket_timeout=2) as cache:
+        assert cache.exists(key), "Expected the cached premiere to outlive the grant"
+    assert request(client, "GET", f"{FILMS}/{RECENT}", token=admin)["uuid"] == RECENT
+    catalogue(client, admin, {OLD, RECENT})
     print("Role revoked: same token denied (403), list and search filtered")
 
 
